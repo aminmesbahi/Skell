@@ -174,7 +174,10 @@ func (e *Engine) SyncWith(repoRoot string, opts SyncOptions) (*SyncReport, error
 
 	locked := lockedSkillNames(repoRoot, *t)
 	missing, removable, untracked := computeSyncDiff(m, installed, locked, prune)
-	modified := modifiedSkills(repoRoot, *t, installed, m)
+	modified, err := modifiedSkills(repoRoot, *t, installed, m)
+	if err != nil {
+		return nil, err
+	}
 
 	if checkOnly {
 		if opts.AllowModified {
@@ -239,7 +242,7 @@ func (e *Engine) SyncWith(repoRoot string, opts SyncOptions) (*SyncReport, error
 // skills without a recorded hash cannot be verified, so both are skipped.
 // Only skills still declared in the manifest are considered: one that this
 // sync is about to remove is not reported as modified.
-func modifiedSkills(repoRoot string, t target.Target, installed []model.InstalledSkill, m *manifest.Manifest) []string {
+func modifiedSkills(repoRoot string, t target.Target, installed []model.InstalledSkill, m *manifest.Manifest) ([]string, error) {
 	var out []string
 	for _, s := range installed {
 		if s.Linked || s.ContentHash == "" {
@@ -249,12 +252,15 @@ func modifiedSkills(repoRoot string, t target.Target, installed []model.Installe
 			continue
 		}
 		ok, err := hasher.Verify(filepath.Join(t.SkillsDir(repoRoot), s.Name), s.ContentHash)
-		if err == nil && !ok {
+		if err != nil {
+			return nil, fmt.Errorf("failed to verify installed skill %q: %w", s.Name, err)
+		}
+		if !ok {
 			out = append(out, s.Name)
 		}
 	}
 	sort.Strings(out)
-	return out
+	return out, nil
 }
 
 // withoutNames returns names minus the entries in drop.

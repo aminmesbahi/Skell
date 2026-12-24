@@ -59,12 +59,14 @@ and nothing is changed if you decline.`,
 				Synced *engine.SyncReport  `json:"synced,omitempty"`
 			}
 			var results []result
-			for _, repo := range repos {
-				if !f.dryRun && !noSync {
+			if !f.dryRun && !noSync {
+				for _, repo := range repos {
 					if err := reviewBaselineSkills(cmd, eng, repo, base, assumeYes, f.jsonOut); err != nil {
 						return err
 					}
 				}
+			}
+			for _, repo := range repos {
 				rep, err := eng.ApplyBaseline(repo, base, f.dryRun)
 				if err != nil {
 					return repoErr(repos, repo, err)

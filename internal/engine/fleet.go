@@ -207,11 +207,14 @@ func (e *Engine) fleetSkill(root string, t target.Target, s model.InstalledSkill
 		fs.Status = "missing"
 		return fs
 	}
-	if locallyModified(dir, s) {
+	modified, verifyErr := locallyModified(dir, s)
+	if verifyErr != nil {
+		fs.Status = string(model.StatusUnknown)
+	} else if modified {
 		fs.Modified = true
 		fs.Status = string(model.StatusLocallyModified)
 	}
-	if st, ok := latest[s.Name]; ok && !fs.Modified {
+	if st, ok := latest[s.Name]; ok && !fs.Modified && verifyErr == nil {
 		fs.Status = string(st)
 	}
 	switch {

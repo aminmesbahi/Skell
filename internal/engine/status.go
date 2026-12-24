@@ -59,14 +59,11 @@ func (e *Engine) StatusFor(repoRoot, targetID string) ([]model.StatusEntry, erro
 
 // statusSingleTarget returns status entries for a single target.
 func (e *Engine) statusSingleTarget(repoRoot, targetID string) ([]model.StatusEntry, error) {
-	t, err := resolveTarget(repoRoot, targetID)
-	if err != nil {
-		return nil, err
-	}
-	m, _, err := manifest.ResolveWithTarget(repoRoot)
+	m, resolvedTarget, err := resolveManifestFor(repoRoot, targetID)
 	if err != nil {
 		return nil, fmt.Errorf("no manifest found in %s — run 'skell init' first: %w", repoRoot, err)
 	}
+	t := *resolvedTarget
 
 	lf, err := lockfile.Read(lockfile.PathFor(repoRoot, t))
 	if err != nil {

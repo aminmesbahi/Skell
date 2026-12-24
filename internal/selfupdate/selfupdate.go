@@ -33,6 +33,9 @@ const httpTimeout = 30 * time.Second
 // maxArchiveBytes caps the size of a downloaded release archive.
 const maxArchiveBytes = 300 << 20
 
+// maxExtractedBinaryBytes caps a single binary extracted from a release archive.
+const maxExtractedBinaryBytes int64 = 200 << 20
+
 // Release contains the fields we need from a GitHub release response.
 type Release struct {
 	TagName string  `json:"tag_name"`
@@ -341,6 +344,10 @@ func extractSkellBinary(archivePath, assetName, destPath string) error {
 }
 
 func extractFromTarGz(archivePath, binName, destPath string) error {
+	return extractFromTarGzLimit(archivePath, binName, destPath, maxExtractedBinaryBytes)
+}
+
+func extractFromTarGzLimit(archivePath, binName, destPath string, limit int64) error {
 	f, err := os.Open(archivePath) //nolint:gosec
 	if err != nil {
 		return fmt.Errorf("selfupdate: cannot open archive: %w", err)
@@ -368,13 +375,21 @@ func extractFromTarGz(archivePath, binName, destPath string) error {
 		if filepath.Base(hdr.Name) != binName {
 			continue
 		}
+		if hdr.Size > limit {
+			return fmt.Errorf("selfupdate: extracted binary exceeds the %d byte limit", limit)
+		}
 		out, err := createSecure(destPath, 0755)
 		if err != nil {
 			return fmt.Errorf("selfupdate: cannot create binary file: %w", err)
 		}
-		if _, err := io.Copy(out, io.LimitReader(tr, 200<<20)); err != nil { //nolint:gosec
+		n, copyErr := io.Copy(out, io.LimitReader(tr, limit+1))
+		if copyErr != nil || n > limit {
 			_ = out.Close()
-			return fmt.Errorf("selfupdate: tar extract failed: %w", err)
+			_ = os.Remove(destPath)
+			if copyErr != nil {
+				return fmt.Errorf("selfupdate: tar extract failed: %w", copyErr)
+			}
+			return fmt.Errorf("selfupdate: extracted binary exceeds the %d byte limit", limit)
 		}
 		return out.Close()
 	}
@@ -382,6 +397,10 @@ func extractFromTarGz(archivePath, binName, destPath string) error {
 }
 
 func extractFromZip(archivePath, binName, destPath string) error {
+	return extractFromZipLimit(archivePath, binName, destPath, maxExtractedBinaryBytes)
+}
+
+func extractFromZipLimit(archivePath, binName, destPath string, limit int64) error {
 	zr, err := zip.OpenReader(archivePath)
 	if err != nil {
 		return fmt.Errorf("selfupdate: cannot open zip: %w", err)
@@ -392,6 +411,9 @@ func extractFromZip(archivePath, binName, destPath string) error {
 		if filepath.Base(zf.Name) != binName {
 			continue
 		}
+		if zf.UncompressedSize64 > uint64(limit) {
+			return fmt.Errorf("selfupdate: extracted binary exceeds the %d byte limit", limit)
+		}
 		rc, err := zf.Open()
 		if err != nil {
 			return fmt.Errorf("selfupdate: cannot open zip entry: %w", err)
@@ -401,10 +423,15 @@ func extractFromZip(archivePath, binName, destPath string) error {
 			_ = rc.Close()
 			return fmt.Errorf("selfupdate: cannot create binary file: %w", err)
 		}
-		if _, err := io.Copy(out, io.LimitReader(rc, 200<<20)); err != nil { //nolint:gosec
+		n, copyErr := io.Copy(out, io.LimitReader(rc, limit+1))
+		if copyErr != nil || n > limit {
 			_ = rc.Close()
 			_ = out.Close()
-			return fmt.Errorf("selfupdate: zip extract failed: %w", err)
+			_ = os.Remove(destPath)
+			if copyErr != nil {
+				return fmt.Errorf("selfupdate: zip extract failed: %w", copyErr)
+			}
+			return fmt.Errorf("selfupdate: extracted binary exceeds the %d byte limit", limit)
 		}
 		_ = rc.Close()
 		return out.Close()

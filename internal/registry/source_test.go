@@ -98,6 +98,69 @@ func TestCopySkillAt_RejectsBadInput(t *testing.T) {
 	assert.Error(t, a.CopySkillAt(reg, "demo", "0123456789abcdef0123456789abcdef01234567", "../escape", dest))
 }
 
+func TestWriteArchiveFileLimitRejectsOversizedContent(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, root.Close()) })
+
+	err = writeArchiveFileLimit(root, "large.txt", strings.NewReader("123456"), 0o644, 5)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "exceeds the 5 byte limit")
+}
+
+func TestStageAndSwapRestoresExistingInstallWhenReplacementFails(t *testing.T) {
+	parent := t.TempDir()
+	dest := filepath.Join(parent, "demo")
+	require.NoError(t, os.MkdirAll(dest, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dest, "SKILL.md"), []byte("old"), 0o644))
+
+	renameCalls := 0
+	rename := func(oldPath, newPath string) error {
+		renameCalls++
+		if renameCalls == 2 {
+			return assert.AnError
+		}
+		return os.Rename(oldPath, newPath)
+	}
+	err := stageAndSwapUsing(dest, func(stage string) error {
+		require.NoError(t, os.MkdirAll(stage, 0o755))
+		return os.WriteFile(filepath.Join(stage, "SKILL.md"), []byte("new"), 0o644)
+	}, rename)
+	require.Error(t, err)
+	data, readErr := os.ReadFile(filepath.Join(dest, "SKILL.md"))
+	require.NoError(t, readErr)
+	assert.Equal(t, "old", string(data))
+	assert.Equal(t, 3, renameCalls)
+}
+
+func TestStageAndSwapPreservesBackupWhenRestoreAlsoFails(t *testing.T) {
+	parent := t.TempDir()
+	dest := filepath.Join(parent, "demo")
+	require.NoError(t, os.MkdirAll(dest, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dest, "SKILL.md"), []byte("old"), 0o644))
+
+	renameCalls := 0
+	rename := func(oldPath, newPath string) error {
+		renameCalls++
+		if renameCalls > 1 {
+			return assert.AnError
+		}
+		return os.Rename(oldPath, newPath)
+	}
+	err := stageAndSwapUsing(dest, func(stage string) error {
+		require.NoError(t, os.MkdirAll(stage, 0o755))
+		return os.WriteFile(filepath.Join(stage, "SKILL.md"), []byte("new"), 0o644)
+	}, rename)
+	require.Error(t, err)
+
+	stagingDirs, globErr := filepath.Glob(filepath.Join(parent, ".skell-copy-*"))
+	require.NoError(t, globErr)
+	require.Len(t, stagingDirs, 1)
+	data, readErr := os.ReadFile(filepath.Join(stagingDirs[0], "previous", "SKILL.md"))
+	require.NoError(t, readErr)
+	assert.Equal(t, "old", string(data))
+}
+
 func TestDiffDirs(t *testing.T) {
 	a, b := t.TempDir(), t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(a, "SKILL.md"), []byte("one\n"), 0o644))
