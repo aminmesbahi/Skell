@@ -60,6 +60,7 @@ func openTerminalHere(dir string) error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start cmd.exe: %w", err)
 	}
+	go func() { _ = cmd.Wait() }()
 	return nil
 }
 
@@ -69,5 +70,6 @@ func openBrowser(url string) error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("open browser: %w", err)
 	}
+	go func() { _ = cmd.Wait() }()
 	return nil
 }

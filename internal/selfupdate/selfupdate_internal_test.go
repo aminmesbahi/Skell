@@ -312,3 +312,21 @@ func TestIsNewer_PrereleaseSupersededByRelease(t *testing.T) {
 		t.Error("pre-release must not be newer than the final release")
 	}
 }
+
+func TestIsNewer_FollowsSemverPrereleaseOrdering(t *testing.T) {
+	for _, tc := range []struct {
+		current string
+		latest  string
+		want    bool
+	}{
+		{"1.0.0-alpha", "1.0.0-alpha.1", true},
+		{"1.0.0-alpha.1", "1.0.0-alpha.beta", true},
+		{"1.0.0-beta.11", "1.0.0-rc.1", true},
+		{"1.0.0-rc.1", "1.0.0-beta.11", false},
+		{"1.0.0-99999999999999999999", "1.0.0-100000000000000000000", true},
+		{"1.0.0+build.1", "1.0.0+build.2", false},
+		{"1.0.0", "1.0.01", false},
+	} {
+		assert.Equal(t, tc.want, IsNewer(tc.current, tc.latest), "%s -> %s", tc.current, tc.latest)
+	}
+}

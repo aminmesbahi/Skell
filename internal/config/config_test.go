@@ -44,6 +44,14 @@ func TestSourcesFrom_EmptyRootReturnsEmpty(t *testing.T) {
 	assert.Empty(t, sources)
 }
 
+func TestSourcesFrom_PropagatesReadErrors(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(root, "config.toml"), 0o755))
+
+	_, err := SourcesFrom(root)
+	require.Error(t, err)
+}
+
 func TestDefaultRoot_HonorsSkellHome(t *testing.T) {
 	custom := t.TempDir()
 	t.Setenv("SKELL_HOME", custom)

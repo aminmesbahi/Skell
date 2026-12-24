@@ -2,6 +2,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 
@@ -19,7 +20,10 @@ func SourcesFrom(root string) (map[string]string, error) {
 	}
 	data, err := os.ReadFile(filepath.Join(root, "config.toml"))
 	if err != nil {
-		return map[string]string{}, nil // no config file yet
+		if errors.Is(err, os.ErrNotExist) {
+			return map[string]string{}, nil
+		}
+		return nil, err
 	}
 
 	type file struct {

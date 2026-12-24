@@ -1,6 +1,7 @@
 package skell
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -59,4 +60,21 @@ func TestStatusCmd_NoLockFile_ReturnsError(t *testing.T) {
 
 	_, err := executeCmd(t, "status", "--repo", repo)
 	assert.Error(t, err)
+}
+
+func TestStatusCmd_JSON_MultipleRepos_IsSingleValidJSONDocument(t *testing.T) {
+	repoA := makeStatusRepo(t)
+	repoB := makeStatusRepo(t)
+
+	out, err := executeCmd(t, "status", "--repo", repoA, "--repo", repoB, "--json")
+	require.NoError(t, err)
+
+	var decoded []struct {
+		Repo    string              `json:"repo"`
+		Entries []model.StatusEntry `json:"entries"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(out), &decoded), "status JSON was not a single document: %s", out)
+	require.Len(t, decoded, 2)
+	assert.Equal(t, repoA, decoded[0].Repo)
+	assert.Equal(t, repoB, decoded[1].Repo)
 }

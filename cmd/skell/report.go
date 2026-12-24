@@ -94,7 +94,7 @@ localhost). Nothing is sent anywhere unless you pass it.`,
 				_, _ = io.WriteString(cmd.OutOrStdout(), body)
 			}
 			if webhook != "" {
-				if err := postWebhook(webhook, rep); err != nil {
+				if err := postWebhook(cmd.Context(), webhook, rep); err != nil {
 					return fmt.Errorf("report built, but sending it failed: %w", err)
 				}
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "  %s  sent report to %s\n", markOK, webhookHost(webhook))
@@ -200,7 +200,10 @@ func webhookHost(raw string) string {
 	return raw
 }
 
-func postWebhook(raw string, rep *engine.FleetReport) error {
+func postWebhook(ctx context.Context, raw string, rep *engine.FleetReport) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	body, err := json.Marshal(map[string]any{"source": "skell", "report": rep})
 	if err != nil {
 		return err
@@ -210,7 +213,7 @@ func postWebhook(raw string, rep *engine.FleetReport) error {
 		// Never follow a redirect to some other host with the report.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, raw, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, raw, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
