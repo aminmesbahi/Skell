@@ -2,6 +2,7 @@ package engine
 
 import (
 	"errors"
+	"path/filepath"
 	"testing"
 
 	"github.com/aminmesbahi/skell/internal/model"
@@ -83,6 +84,16 @@ func TestUpgrade_RegistryError_ReturnsError(t *testing.T) {
 	fp := &fakeProvider{getErr: errors.New("registry unavailable")}
 	_, err := newWithProvider(fp).Upgrade(repo, "pdf", false, false)
 	assert.Error(t, err)
+}
+
+func TestCheckLocallyModified_HashVerificationErrorFailsClosed(t *testing.T) {
+	locked := model.InstalledSkill{
+		Name:        "pdf",
+		ContentHash: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	}
+	err := checkLocallyModified(filepath.Join(t.TempDir(), "missing"), locked, false)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to verify local copy")
 }
 
 // TestUpgrade_BothUnversioned_DoesNotShortCircuit: when both the locked and

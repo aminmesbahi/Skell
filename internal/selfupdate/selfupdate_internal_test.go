@@ -35,6 +35,17 @@ func TestExtractFromTarGz_BinaryMissing(t *testing.T) {
 	assert.Contains(t, err.Error(), "not found in archive")
 }
 
+func TestExtractFromTarGz_RejectsOversizedBinary(t *testing.T) {
+	archivePath := filepath.Join(t.TempDir(), "asset.tar.gz")
+	require.NoError(t, os.WriteFile(archivePath, buildTarGzArchive(t, "wanted-bin", []byte("too large")), 0600))
+
+	destPath := filepath.Join(t.TempDir(), "skell")
+	err := extractFromTarGzLimit(archivePath, "wanted-bin", destPath, 3)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "exceeds the 3 byte limit")
+	assert.NoFileExists(t, destPath)
+}
+
 func TestExtractFromTarGz_InvalidArchive(t *testing.T) {
 	archivePath := filepath.Join(t.TempDir(), "asset.tar.gz")
 	require.NoError(t, os.WriteFile(archivePath, []byte("not gzip"), 0600))
@@ -63,6 +74,17 @@ func TestExtractFromZip_BinaryMissing(t *testing.T) {
 	err := extractFromZip(archivePath, "wanted-bin", filepath.Join(t.TempDir(), "skell.exe"))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not found in archive")
+}
+
+func TestExtractFromZip_RejectsOversizedBinary(t *testing.T) {
+	archivePath := filepath.Join(t.TempDir(), "asset.zip")
+	require.NoError(t, os.WriteFile(archivePath, buildZipArchive(t, "wanted-bin", []byte("too large")), 0600))
+
+	destPath := filepath.Join(t.TempDir(), "skell.exe")
+	err := extractFromZipLimit(archivePath, "wanted-bin", destPath, 3)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "exceeds the 3 byte limit")
+	assert.NoFileExists(t, destPath)
 }
 
 func TestExtractFromZip_InvalidArchive(t *testing.T) {

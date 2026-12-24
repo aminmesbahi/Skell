@@ -9,6 +9,7 @@ import (
 	"github.com/aminmesbahi/skell/internal/lockfile"
 	"github.com/aminmesbahi/skell/internal/manifest"
 	"github.com/aminmesbahi/skell/internal/model"
+	"github.com/aminmesbahi/skell/internal/target"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -54,6 +55,33 @@ func TestStatus_FreshProjectWithoutLock_IsEmptyNotAnError(t *testing.T) {
 	entries, err := eng.Status(repo)
 	require.NoError(t, err)
 	assert.Empty(t, entries)
+}
+
+func TestStatusFor_ExplicitTargetUsesThatTargetsManifest(t *testing.T) {
+	repo := makeRepo(t)
+	makeManifestWithRegistry(t, repo, "claude-reg", "https://example.com/claude")
+
+	cursor := target.MustLookup("cursor")
+	require.NoError(t, os.MkdirAll(filepath.Dir(cursor.ManifestPath(repo)), 0o755))
+	require.NoError(t, manifest.Write(cursor.ManifestPath(repo), &manifest.Manifest{
+		Target:     cursor.ID,
+		Registries: map[string]string{"cursor-reg": "https://example.com/cursor"},
+		Skills:     map[string]manifest.SkillEntry{"cursor-skill": {Registry: "cursor-reg"}},
+	}))
+	require.NoError(t, lockfile.Write(lockfile.PathFor(repo, cursor), &lockfile.LockFile{
+		Skills: []model.InstalledSkill{{
+			Name: "cursor-skill", Version: "1.0.0", Registry: "cursor-reg",
+		}},
+	}))
+
+	entries, err := newWithProvider(&fakeProvider{skill: &model.RegistrySkill{
+		Name:     "cursor-skill",
+		Metadata: model.SkillMetadata{Version: "1.0.0", Lifecycle: model.LifecycleStable},
+	}}).StatusFor(repo, "cursor")
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	assert.Equal(t, "cursor", entries[0].Target)
+	assert.Equal(t, model.StatusUpToDate, entries[0].Status)
 }
 
 func TestStatus_PinnedSkill_ReturnsPinnedStatus(t *testing.T) {
