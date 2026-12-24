@@ -22,8 +22,10 @@ func openBrowser(url string) error {
 	if runtime.GOOS == "darwin" {
 		opener = "open"
 	}
-	if err := exec.CommandContext(context.Background(), opener, url).Start(); err != nil { //nolint:gosec
+	cmd := exec.CommandContext(context.Background(), opener, url) //nolint:gosec
+	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("open browser: %w", err)
 	}
+	go func() { _ = cmd.Wait() }()
 	return nil
 }

@@ -39,6 +39,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { AddFromURLDialog } from "@/components/AddFromURLDialog";
 import { UpgradeDiffDialog } from "@/components/UpgradeDiffDialog";
 import { versionLabel } from "@/lib/format";
+import { LoadState } from "@/components/LoadState";
 
 type Scope = "local" | "global";
 
@@ -84,24 +85,35 @@ export function InstalledSkills() {
   // Proactive missing-CLI state so we can avoid the "loading forever" perception
   // (and show guidance) on a fresh PC before any list* calls are attempted.
   const [skellMissing, setSkellMissing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadSkills = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       let rows: SkillRow[] = [];
+      const errors: unknown[] = [];
 
       const buildRows = async (
         repoPath: string,
         scope: Scope,
         fetchFn: () => Promise<InstalledSkill[]>
       ) => {
-        const [installed, statuses] = await Promise.all([
-          fetchFn().catch(() => [] as InstalledSkill[]),
-          getStatus(repoPath).catch(() => [] as StatusEntry[]),
+        const [installedResult, statusesResult] = await Promise.allSettled([
+          fetchFn(),
+          getStatus(repoPath),
         ]);
+        const installed = installedResult.status === "fulfilled" ? installedResult.value : [];
+        const statuses = statusesResult.status === "fulfilled" ? statusesResult.value : [];
+        if (installedResult.status === "rejected") errors.push(installedResult.reason);
+        if (statusesResult.status === "rejected") errors.push(statusesResult.reason);
         return installed.map((sk) => ({
           ...sk,
-          statusEntry: statuses.find((s) => s.name === sk.name),
+          statusEntry: statuses.find(
+            (s) => s.name === sk.name &&
+              (!s.target || !targetFromInstalledPath(sk.installed_path) ||
+                s.target === targetFromInstalledPath(sk.installed_path))
+          ),
           scope,
           repoPath,
         }));
@@ -124,6 +136,10 @@ export function InstalledSkills() {
       }
 
       setSkills(rows);
+      if (errors.length > 0) {
+        const first = errors[0];
+        setLoadError(first instanceof Error ? first.message : String(first));
+      }
     } finally {
       setLoading(false);
     }
@@ -194,9 +210,11 @@ export function InstalledSkills() {
   async function handleUpgrade(sk: SkillRow, force = false) {
     setActing(sk.name);
     try {
+      const target = targetFromInstalledPath(sk.installed_path);
       const result = await upgradeSkill({
         skillName: sk.name,
         repo: sk.repoPath,
+        ...(target ? { target } : {}),
         force,
       });
       if (result.success) {
@@ -213,9 +231,10 @@ export function InstalledSkills() {
   async function handlePin(sk: SkillRow) {
     setActing(sk.name);
     try {
+      const target = targetFromInstalledPath(sk.installed_path);
       const result = await (sk.pinned
-        ? unpinSkill({ skillName: sk.name, repo: sk.repoPath })
-        : pinSkill({ skillName: sk.name, repo: sk.repoPath }));
+        ? unpinSkill({ skillName: sk.name, repo: sk.repoPath, ...(target ? { target } : {}) })
+        : pinSkill({ skillName: sk.name, repo: sk.repoPath, ...(target ? { target } : {}) }));
       if (result.success) {
         notify({
           kind: "success",
@@ -234,7 +253,12 @@ export function InstalledSkills() {
     setRemoving(null);
     setActing(sk.name);
     try {
-      const result = await removeSkill({ skillName: sk.name, repo: sk.repoPath });
+      const target = targetFromInstalledPath(sk.installed_path);
+      const result = await removeSkill({
+        skillName: sk.name,
+        repo: sk.repoPath,
+        ...(target ? { target } : {}),
+      });
       if (result.success) {
         notify({ kind: "success", title: `Removed ${sk.name}` });
         void loadSkills();
@@ -338,6 +362,8 @@ export function InstalledSkills() {
           </div>
         </div>
       )}
+
+      <LoadState loading={false} error={loadError ?? undefined} retry={() => void loadSkills()} />
 
       {/* Filters */}
       <div className="flex items-center gap-3 flex-wrap">

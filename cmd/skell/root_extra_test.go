@@ -20,3 +20,11 @@ func TestExecute_Success(t *testing.T) {
 	Execute()
 	assert.Contains(t, out.String(), "skell version")
 }
+
+func TestFlagOnlyCommandsRejectPositionalArgs(t *testing.T) {
+	_, err := executeCmd(t, "gui", "junk")
+	assert.Error(t, err)
+
+	_, err = executeCmd(t, "selfupdate", "junk")
+	assert.Error(t, err)
+}

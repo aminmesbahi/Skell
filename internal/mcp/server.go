@@ -82,10 +82,10 @@ const (
 func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 	var mu sync.Mutex
 	enc := json.NewEncoder(w)
-	write := func(v any) {
+	write := func(v any) error {
 		mu.Lock()
 		defer mu.Unlock()
-		_ = enc.Encode(v)
+		return enc.Encode(v)
 	}
 
 	sc := bufio.NewScanner(r)
@@ -100,12 +100,16 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 		}
 		var req request
 		if err := json.Unmarshal(line, &req); err != nil {
-			write(response{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{Code: errParse, Message: "parse error"}})
+			if err := write(response{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{Code: errParse, Message: "parse error"}}); err != nil {
+				return err
+			}
 			continue
 		}
 		if req.JSONRPC != "2.0" || req.Method == "" {
 			if len(req.ID) > 0 {
-				write(response{JSONRPC: "2.0", ID: req.ID, Error: &rpcError{Code: errInvalidRequest, Message: "invalid request"}})
+				if err := write(response{JSONRPC: "2.0", ID: req.ID, Error: &rpcError{Code: errInvalidRequest, Message: "invalid request"}}); err != nil {
+					return err
+				}
 			}
 			continue
 		}
@@ -120,7 +124,9 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 		} else {
 			resp.Result = result
 		}
-		write(resp)
+		if err := write(resp); err != nil {
+			return err
+		}
 	}
 	return sc.Err()
 }

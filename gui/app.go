@@ -394,9 +394,13 @@ func (a *App) RunSkell(args []string) SkellResult {
 			Success: false,
 		}
 	}
+	stderrText := stderr.String()
+	if err != nil && strings.TrimSpace(stderrText) == "" {
+		stderrText = err.Error()
+	}
 	return SkellResult{
 		Stdout:  stdout.String(),
-		Stderr:  stderr.String(),
+		Stderr:  stderrText,
 		Success: err == nil,
 	}
 }
@@ -732,7 +736,11 @@ type ContributeResult struct {
 // ReadSkillMetadata parses the SKILL.md in the given directory and returns
 // the editable metadata fields.
 func (a *App) ReadSkillMetadata(installedPath string) (SkillMetadataFields, error) {
-	skillFile := filepath.Join(filepath.Clean(installedPath), "SKILL.md")
+	allowed, err := a.guard.check(installedPath)
+	if err != nil {
+		return SkillMetadataFields{}, err
+	}
+	skillFile := filepath.Join(allowed, "SKILL.md")
 	data, err := os.ReadFile(skillFile)
 	if err != nil {
 		return SkillMetadataFields{}, err
@@ -1105,7 +1113,10 @@ func (a *App) ListSkillSources() ([]SkillSource, error) {
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return []SkillSource{}, nil // no config yet
+		if errors.Is(err, os.ErrNotExist) {
+			return []SkillSource{}, nil
+		}
+		return nil, err
 	}
 
 	type sourcesFile struct {
@@ -1177,7 +1188,10 @@ func (a *App) RemoveSkillSource(alias string) error {
 		return err
 	}
 	if _, err := os.Stat(path); err != nil {
-		return nil // nothing to remove
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
 	}
 	return updateSourcesConfig(func(sources map[string]any) { delete(sources, alias) })
 }
@@ -1282,12 +1296,17 @@ func runGH(host string, args ...string) ([]byte, error) {
 	if host != "" {
 		fullArgs = append(fullArgs[:1], append([]string{"--hostname", host}, fullArgs[1:]...)...)
 	}
-	cmd := exec.Command(bin, fullArgs...) //nolint:gosec
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, fullArgs...) //nolint:gosec
 	hideConsoleWindow(cmd)
 	var stdout, stderr strings.Builder
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("GitHub CLI timed out after 2m: %w", ctx.Err())
+		}
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
 			msg = err.Error()

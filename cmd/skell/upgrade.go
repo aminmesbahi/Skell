@@ -61,14 +61,6 @@ source has not changed.`,
 			// Like 'install', an upgrade that adds scripts or broad tool access is
 			// never applied without approval: with nobody to ask (no terminal, or
 			// --json) and no --yes it is skipped and the command fails.
-			if verify {
-				// Run the new version evals first and refuse an upgrade that breaks them.
-				root, _ := resolveRepo("")
-				if len(repos) > 0 {
-					root = repos[0]
-				}
-				eng.SetUpgradeVerifier(upgradeVerifier(verifyAgent, targetID, root, 120))
-			}
 			var declined []string
 			eng.SetUpgradeGate(func(r engine.UpgradeRisk) bool {
 				if !f.jsonOut {
@@ -87,6 +79,10 @@ source has not changed.`,
 			})
 			p := output.NewPrinterTo(cmd.OutOrStdout(), f.jsonOut)
 			for _, repo := range repos {
+				if verify {
+					// Eval paths and target detection are repository-specific.
+					eng.SetUpgradeVerifier(upgradeVerifier(verifyAgent, targetID, repo, 120))
+				}
 				report, err := eng.UpgradeFor(repo, skillName, targetID, force, f.dryRun)
 				if err != nil {
 					return err

@@ -88,6 +88,41 @@ describe("InstalledSkills", () => {
     });
   });
 
+  it("shows load failures instead of presenting an empty list as success", async () => {
+    mockSkell.listInstalledGlobal.mockRejectedValue(new Error("config unreadable"));
+    renderWithRouter(<InstalledSkills />);
+
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.getByText("Details")).toBeTruthy();
+  });
+
+  it("forwards the installed target for upgrade", async () => {
+    mockSkell.listInstalled.mockResolvedValue([
+      mockInstalledSkill({ name: "targeted", installed_path: ".cursor/skills/targeted" }),
+    ]);
+    mockSkell.getStatus.mockResolvedValue([
+      mockStatusEntry({ name: "targeted", target: "cursor", status: "outdated" }),
+    ]);
+    const { useRepoStore } = await import("@/store");
+    useRepoStore.setState({ selectedRepo: "/repo", repos: ["/repo"] });
+    mockSkell.diffSkill.mockResolvedValue({
+      name: "targeted", registry: "default", patch: "-old\n+new\n", locally_modified: false,
+    });
+
+    renderWithRouter(<InstalledSkills />);
+    fireEvent.click(await screen.findByRole("button", { name: /review changes and upgrade/i }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Upgrade" }));
+
+    await waitFor(() =>
+      expect(mockSkell.upgradeSkill).toHaveBeenCalledWith({
+        skillName: "targeted",
+        repo: "/repo",
+        target: "cursor",
+        force: false,
+      })
+    );
+  });
+
   it("upgrade button calls upgradeSkill", async () => {
     mockSkell.listInstalled.mockResolvedValue([mockInstalledSkill({ name: "upg-skill" })]);
     mockSkell.getStatus.mockResolvedValue([
