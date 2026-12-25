@@ -24,6 +24,7 @@ func newGUICmd() *cobra.Command {
 	var install bool
 	cmd := &cobra.Command{
 		Use:   "gui",
+		Args:  cobra.NoArgs,
 		Short: "Open the desktop app (offers to download it if you do not have it)",
 		Long: `Opens the Skell desktop app: browse and install skills, see what needs
 attention across your projects, review upgrades and run security checks in a
@@ -132,5 +133,6 @@ func startGUIProcessImpl(guiPath string) error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("launch desktop GUI: %w", err)
 	}
+	go func() { _ = cmd.Wait() }()
 	return nil
 }

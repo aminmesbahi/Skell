@@ -1,6 +1,7 @@
 package skell
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 
@@ -49,6 +50,11 @@ Status compares against the locally cached copy of each source; pass
 			eng := engine.New(defaultCacheRoot())
 			p := output.NewPrinterTo(cmd.OutOrStdout(), f.jsonOut)
 			w := cmd.OutOrStdout()
+			type repoStatus struct {
+				Repo    string              `json:"repo"`
+				Entries []model.StatusEntry `json:"entries"`
+			}
+			var results []repoStatus
 			for _, repo := range repos {
 				if refresh {
 					if m, err := manifest.Resolve(repo); err == nil {
@@ -65,18 +71,27 @@ Status compares against the locally cached copy of each source; pass
 					_, _ = fmt.Fprintf(w, "\n  %s\n", repo)
 				}
 				filtered := filterStatus(entries, only)
-				if len(filtered) == 0 {
-					if f.jsonOut {
-						p.PrintStatusTable([]model.StatusEntry{}) // "[]", not an empty stream
-					} else {
-						_, _ = fmt.Fprintln(w, "  no skills to show")
+				if f.jsonOut {
+					if filtered == nil {
+						filtered = []model.StatusEntry{}
 					}
+					results = append(results, repoStatus{Repo: repo, Entries: filtered})
+					continue
+				}
+				if len(filtered) == 0 {
+					_, _ = fmt.Fprintln(w, "  no skills to show")
 					continue
 				}
 				p.PrintStatusTable(filtered)
 				if !f.jsonOut {
 					printStatusHints(w, filtered)
 				}
+			}
+			if f.jsonOut {
+				if len(results) == 1 {
+					return json.NewEncoder(w).Encode(results[0].Entries)
+				}
+				return json.NewEncoder(w).Encode(results)
 			}
 			return nil
 		},

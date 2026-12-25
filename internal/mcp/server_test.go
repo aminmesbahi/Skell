@@ -12,6 +12,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) {
+	return 0, assert.AnError
+}
+
+func TestServe_PropagatesWriteErrors(t *testing.T) {
+	s := NewServer("skell", "test", "", nil)
+	err := s.Serve(context.Background(), strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`+"\n"), failingWriter{})
+	require.ErrorIs(t, err, assert.AnError)
+}
+
 func run(t *testing.T, s *Server, lines ...string) []map[string]any {
 	t.Helper()
 	var out bytes.Buffer

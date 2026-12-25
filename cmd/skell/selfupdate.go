@@ -14,6 +14,7 @@ func newSelfUpdateCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "selfupdate",
+		Args:  cobra.NoArgs,
 		Short: "Upgrade skell to the latest release from GitHub",
 		Long: `Checks GitHub Releases for a newer version of skell.
 If a newer version is found, downloads the platform-specific binary and
@@ -59,6 +60,7 @@ Use --check to only report whether an update is available without applying it.`,
 			}
 
 			tmpPath := selfupdate.TempPath(asset.Name)
+			defer func() { _ = os.Remove(tmpPath) }()
 			_, _ = fmt.Fprintf(w, "  downloading %s...\n", asset.Name)
 
 			if err := u.DownloadVerified(rel, asset, tmpPath); err != nil {
@@ -68,7 +70,6 @@ Use --check to only report whether an update is available without applying it.`,
 
 			_, _ = fmt.Fprintf(w, "  applying update...\n")
 			if applyErr := selfupdate.Apply(tmpPath); applyErr != nil {
-				_ = os.Remove(tmpPath)
 				return applyErr
 			}
 

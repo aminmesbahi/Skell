@@ -16,7 +16,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -32,6 +31,9 @@ const httpTimeout = 30 * time.Second
 
 // maxArchiveBytes caps the size of a downloaded release archive.
 const maxArchiveBytes = 300 << 20
+
+// maxExtractedBinaryBytes caps a single binary extracted from a release archive.
+const maxExtractedBinaryBytes int64 = 200 << 20
 
 // Release contains the fields we need from a GitHub release response.
 type Release struct {
@@ -136,40 +138,149 @@ func FindAsset(rel *Release) *Asset {
 }
 
 // IsNewer returns true when latest represents a higher semantic version than
-// current. Both strings may carry an optional leading "v". Parse errors are
-// treated as "not newer".
+// current. Both strings may carry an optional leading "v". An invalid current
+// development version is older than any valid release, while an invalid latest
+// value is never considered newer.
 func IsNewer(current, latest string) bool {
-	cur := parseSemver(current)
-	lat := parseSemver(latest)
-	for i := range cur {
-		if lat[i] > cur[i] {
-			return true
+	cur, currentOK := parseSemver(current)
+	lat, latestOK := parseSemver(latest)
+	if !latestOK {
+		return false
+	}
+	if !currentOK {
+		return true
+	}
+	return compareSemver(lat, cur) > 0
+}
+
+type semanticVersion struct {
+	major      string
+	minor      string
+	patch      string
+	prerelease []string
+}
+
+func parseSemver(v string) (semanticVersion, bool) {
+	v = strings.TrimPrefix(strings.TrimSpace(v), "v")
+	if v == "" {
+		return semanticVersion{}, false
+	}
+	versionParts := strings.SplitN(v, "+", 2)
+	withoutBuild := versionParts[0]
+	if len(versionParts) == 2 {
+		build := strings.Split(versionParts[1], ".")
+		for _, id := range build {
+			if !validSemverIdentifier(id, false) {
+				return semanticVersion{}, false
+			}
 		}
-		if lat[i] < cur[i] {
+	}
+	parts := strings.SplitN(withoutBuild, "-", 2)
+	core := strings.Split(parts[0], ".")
+	if len(core) != 3 {
+		return semanticVersion{}, false
+	}
+	for i := range core {
+		if !validSemverIdentifier(core[i], true) {
+			return semanticVersion{}, false
+		}
+		if !isNumericIdentifier(core[i]) {
+			return semanticVersion{}, false
+		}
+	}
+	parsed := semanticVersion{major: core[0], minor: core[1], patch: core[2]}
+	if len(parts) == 2 {
+		parsed.prerelease = strings.Split(parts[1], ".")
+		if len(parsed.prerelease) == 0 {
+			return semanticVersion{}, false
+		}
+		for _, id := range parsed.prerelease {
+			if !validSemverIdentifier(id, true) {
+				return semanticVersion{}, false
+			}
+		}
+	}
+	return parsed, true
+}
+
+func validSemverIdentifier(id string, enforceNumericLeadingZero bool) bool {
+	if id == "" {
+		return false
+	}
+	for _, r := range id {
+		if r >= '0' && r <= '9' {
+			continue
+		}
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && r != '-' {
 			return false
 		}
 	}
-	// Same numeric version: a final release supersedes its own pre-release.
-	return isPrerelease(current) && !isPrerelease(latest)
+	return !enforceNumericLeadingZero || !isNumericIdentifier(id) || len(id) == 1 || id[0] != '0'
 }
 
-func isPrerelease(v string) bool {
-	return strings.Contains(strings.TrimPrefix(v, "v"), "-")
-}
-
-func parseSemver(v string) [3]int {
-	v = strings.TrimPrefix(v, "v")
-	parts := strings.SplitN(v, ".", 3)
-	var out [3]int
-	for i, p := range parts {
-		if i >= 3 {
-			break
-		}
-		// Strip any pre-release suffix (e.g. "1-beta" → 1).
-		p = strings.SplitN(p, "-", 2)[0]
-		out[i], _ = strconv.Atoi(p)
+func isNumericIdentifier(id string) bool {
+	if id == "" {
+		return false
 	}
-	return out
+	for _, r := range id {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func compareNumericIdentifiers(a, b string) int {
+	if len(a) < len(b) {
+		return -1
+	}
+	if len(a) > len(b) {
+		return 1
+	}
+	return strings.Compare(a, b)
+}
+
+func compareSemver(a, b semanticVersion) int {
+	for _, pair := range [][2]string{{a.major, b.major}, {a.minor, b.minor}, {a.patch, b.patch}} {
+		if cmp := compareNumericIdentifiers(pair[0], pair[1]); cmp != 0 {
+			return cmp
+		}
+	}
+	if len(a.prerelease) == 0 && len(b.prerelease) == 0 {
+		return 0
+	}
+	if len(a.prerelease) == 0 {
+		return 1
+	}
+	if len(b.prerelease) == 0 {
+		return -1
+	}
+	for i := 0; i < len(a.prerelease) && i < len(b.prerelease); i++ {
+		ai, bi := a.prerelease[i], b.prerelease[i]
+		if ai == bi {
+			continue
+		}
+		an, bn := isNumericIdentifier(ai), isNumericIdentifier(bi)
+		switch {
+		case an && bn:
+			return compareNumericIdentifiers(ai, bi)
+		case an && !bn:
+			return -1
+		case !an && bn:
+			return 1
+		case ai < bi:
+			return -1
+		default:
+			return 1
+		}
+	}
+	if len(a.prerelease) < len(b.prerelease) {
+		return -1
+	}
+	if len(a.prerelease) > len(b.prerelease) {
+		return 1
+	}
+	return 0
 }
 
 // Download fetches the release archive at the given URL, extracts the skell
@@ -341,6 +452,10 @@ func extractSkellBinary(archivePath, assetName, destPath string) error {
 }
 
 func extractFromTarGz(archivePath, binName, destPath string) error {
+	return extractFromTarGzLimit(archivePath, binName, destPath, maxExtractedBinaryBytes)
+}
+
+func extractFromTarGzLimit(archivePath, binName, destPath string, limit int64) error {
 	f, err := os.Open(archivePath) //nolint:gosec
 	if err != nil {
 		return fmt.Errorf("selfupdate: cannot open archive: %w", err)
@@ -368,13 +483,21 @@ func extractFromTarGz(archivePath, binName, destPath string) error {
 		if filepath.Base(hdr.Name) != binName {
 			continue
 		}
+		if hdr.Size > limit {
+			return fmt.Errorf("selfupdate: extracted binary exceeds the %d byte limit", limit)
+		}
 		out, err := createSecure(destPath, 0755)
 		if err != nil {
 			return fmt.Errorf("selfupdate: cannot create binary file: %w", err)
 		}
-		if _, err := io.Copy(out, io.LimitReader(tr, 200<<20)); err != nil { //nolint:gosec
+		n, copyErr := io.Copy(out, io.LimitReader(tr, limit+1))
+		if copyErr != nil || n > limit {
 			_ = out.Close()
-			return fmt.Errorf("selfupdate: tar extract failed: %w", err)
+			_ = os.Remove(destPath)
+			if copyErr != nil {
+				return fmt.Errorf("selfupdate: tar extract failed: %w", copyErr)
+			}
+			return fmt.Errorf("selfupdate: extracted binary exceeds the %d byte limit", limit)
 		}
 		return out.Close()
 	}
@@ -382,6 +505,10 @@ func extractFromTarGz(archivePath, binName, destPath string) error {
 }
 
 func extractFromZip(archivePath, binName, destPath string) error {
+	return extractFromZipLimit(archivePath, binName, destPath, maxExtractedBinaryBytes)
+}
+
+func extractFromZipLimit(archivePath, binName, destPath string, limit int64) error {
 	zr, err := zip.OpenReader(archivePath)
 	if err != nil {
 		return fmt.Errorf("selfupdate: cannot open zip: %w", err)
@@ -392,6 +519,9 @@ func extractFromZip(archivePath, binName, destPath string) error {
 		if filepath.Base(zf.Name) != binName {
 			continue
 		}
+		if zf.UncompressedSize64 > uint64(limit) {
+			return fmt.Errorf("selfupdate: extracted binary exceeds the %d byte limit", limit)
+		}
 		rc, err := zf.Open()
 		if err != nil {
 			return fmt.Errorf("selfupdate: cannot open zip entry: %w", err)
@@ -401,10 +531,15 @@ func extractFromZip(archivePath, binName, destPath string) error {
 			_ = rc.Close()
 			return fmt.Errorf("selfupdate: cannot create binary file: %w", err)
 		}
-		if _, err := io.Copy(out, io.LimitReader(rc, 200<<20)); err != nil { //nolint:gosec
+		n, copyErr := io.Copy(out, io.LimitReader(rc, limit+1))
+		if copyErr != nil || n > limit {
 			_ = rc.Close()
 			_ = out.Close()
-			return fmt.Errorf("selfupdate: zip extract failed: %w", err)
+			_ = os.Remove(destPath)
+			if copyErr != nil {
+				return fmt.Errorf("selfupdate: zip extract failed: %w", copyErr)
+			}
+			return fmt.Errorf("selfupdate: extracted binary exceeds the %d byte limit", limit)
 		}
 		_ = rc.Close()
 		return out.Close()

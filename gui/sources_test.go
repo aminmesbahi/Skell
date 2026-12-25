@@ -75,6 +75,15 @@ func TestRemoveSkillSourceWithoutConfigIsNoop(t *testing.T) {
 	require.NoError(t, NewApp().RemoveSkillSource("nothing"))
 }
 
+func TestListSkillSourcesPropagatesReadError(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("SKELL_HOME", home)
+	require.NoError(t, os.Mkdir(filepath.Join(home, "config.toml"), 0o755))
+
+	_, err := NewApp().ListSkillSources()
+	require.Error(t, err)
+}
+
 func TestAddSkillSourceRefusesCorruptConfig(t *testing.T) {
 	path := writeSourcesConfig(t, "this is = = not toml")
 	err := NewApp().AddSkillSource("a", "https://github.com/acme/skills")

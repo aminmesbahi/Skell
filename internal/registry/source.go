@@ -15,6 +15,8 @@ import (
 	"strings"
 )
 
+const maxArchiveFileBytes int64 = 100 << 20
+
 // SkillSource describes where a skill's files live inside a registry.
 type SkillSource struct {
 	// Dir is the on-disk skill directory (inside the cache clone, or inside a
@@ -215,6 +217,10 @@ func extractCommitTree(repoDir, commit, relPath, dest string) error {
 }
 
 func writeArchiveFile(root *os.Root, name string, r io.Reader, mode os.FileMode) (retErr error) {
+	return writeArchiveFileLimit(root, name, r, mode, maxArchiveFileBytes)
+}
+
+func writeArchiveFileLimit(root *os.Root, name string, r io.Reader, mode os.FileMode, limit int64) (retErr error) {
 	if mode == 0 {
 		mode = 0644
 	}
@@ -232,14 +238,24 @@ func writeArchiveFile(root *os.Root, name string, r io.Reader, mode os.FileMode)
 			retErr = cerr
 		}
 	}()
-	_, err = io.Copy(out, io.LimitReader(r, 100<<20))
-	return err
+	n, err := io.Copy(out, io.LimitReader(r, limit+1))
+	if err != nil {
+		return err
+	}
+	if n > limit {
+		return fmt.Errorf("registry: file %q exceeds the %d byte limit", name, limit)
+	}
+	return nil
 }
 
 // stageAndSwap fills a staging directory next to destPath via fill and, only
 // if that succeeds, replaces destPath with it. A failure never destroys an
 // existing install.
 func stageAndSwap(destPath string, fill func(stage string) error) error {
+	return stageAndSwapUsing(destPath, fill, os.Rename)
+}
+
+func stageAndSwapUsing(destPath string, fill func(stage string) error, rename func(string, string) error) error {
 	parent := filepath.Dir(destPath)
 	if err := os.MkdirAll(parent, 0755); err != nil {
 		return fmt.Errorf("registry: failed to create %q: %w", parent, err)
@@ -248,16 +264,39 @@ func stageAndSwap(destPath string, fill func(stage string) error) error {
 	if err != nil {
 		return fmt.Errorf("registry: failed to create staging dir: %w", err)
 	}
-	defer func() { _ = os.RemoveAll(staging) }()
+	preserveStaging := false
+	defer func() {
+		if !preserveStaging {
+			_ = os.RemoveAll(staging)
+		}
+	}()
 
 	stage := filepath.Join(staging, "skill")
 	if err := fill(stage); err != nil {
 		return err
 	}
-	if err := os.RemoveAll(destPath); err != nil {
-		return fmt.Errorf("registry: failed to clear destination %q: %w", destPath, err)
+
+	backup := filepath.Join(staging, "previous")
+	hadDestination := false
+	if _, err := os.Lstat(destPath); err == nil {
+		hadDestination = true
+		if err := rename(destPath, backup); err != nil {
+			return fmt.Errorf("registry: failed to move existing destination %q aside: %w", destPath, err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("registry: failed to inspect destination %q: %w", destPath, err)
 	}
-	if err := os.Rename(stage, destPath); err != nil {
+
+	if err := rename(stage, destPath); err != nil {
+		if hadDestination {
+			if restoreErr := rename(backup, destPath); restoreErr != nil {
+				preserveStaging = true
+				return errors.Join(
+					fmt.Errorf("registry: failed to move skill into place: %w", err),
+					fmt.Errorf("registry: failed to restore existing destination %q from %q: %w", destPath, backup, restoreErr),
+				)
+			}
+		}
 		return fmt.Errorf("registry: failed to move skill into place: %w", err)
 	}
 	return nil

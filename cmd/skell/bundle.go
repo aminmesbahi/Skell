@@ -148,6 +148,9 @@ func newBundleInstallCmd() *cobra.Command {
 			if f.jsonOut {
 				flags = append(flags, "--json")
 			}
+			if f.global {
+				flags = append(flags, "--global")
+			}
 			if f.user {
 				flags = append(flags, "--user")
 			}

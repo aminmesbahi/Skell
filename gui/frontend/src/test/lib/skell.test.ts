@@ -140,8 +140,8 @@ describe("skell.ts — command argument construction", () => {
       success: true,
     });
     const { upgradeSkill } = await import("@/lib/skell");
-    await upgradeSkill({ repo: "/repo" });
-    expect(window.go.main.App.RunSkell).toHaveBeenCalledWith(["upgrade", "--repo", "/repo"]);
+    await upgradeSkill({ repo: "/repo", target: "cursor" });
+    expect(window.go.main.App.RunSkell).toHaveBeenCalledWith(["upgrade", "--repo", "/repo", "--target", "cursor"]);
   });
 
   it("removeSkill builds correct args", async () => {
@@ -151,8 +151,8 @@ describe("skell.ts — command argument construction", () => {
       success: true,
     });
     const { removeSkill } = await import("@/lib/skell");
-    await removeSkill({ skillName: "s", repo: "/repo" });
-    expect(window.go.main.App.RunSkell).toHaveBeenCalledWith(["remove", "s", "--repo", "/repo"]);
+    await removeSkill({ skillName: "s", repo: "/repo", target: "copilot" });
+    expect(window.go.main.App.RunSkell).toHaveBeenCalledWith(["remove", "s", "--repo", "/repo", "--target", "copilot"]);
   });
 
   it("pinSkill with version appends --version", async () => {
@@ -162,12 +162,14 @@ describe("skell.ts — command argument construction", () => {
       success: true,
     });
     const { pinSkill } = await import("@/lib/skell");
-    await pinSkill({ skillName: "s", repo: "/repo", version: "1.2.3" });
+    await pinSkill({ skillName: "s", repo: "/repo", target: "codex", version: "1.2.3" });
     expect(window.go.main.App.RunSkell).toHaveBeenCalledWith([
       "pin",
       "s",
       "--repo",
       "/repo",
+      "--target",
+      "codex",
       "--version",
       "1.2.3",
     ]);
@@ -180,8 +182,8 @@ describe("skell.ts — command argument construction", () => {
       success: true,
     });
     const { unpinSkill } = await import("@/lib/skell");
-    await unpinSkill({ skillName: "s", repo: "/repo" });
-    expect(window.go.main.App.RunSkell).toHaveBeenCalledWith(["unpin", "s", "--repo", "/repo"]);
+    await unpinSkill({ skillName: "s", repo: "/repo", target: "claude" });
+    expect(window.go.main.App.RunSkell).toHaveBeenCalledWith(["unpin", "s", "--repo", "/repo", "--target", "claude"]);
   });
 
   it("syncRepo with dryRun and check appends flags", async () => {

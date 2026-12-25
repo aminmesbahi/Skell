@@ -232,6 +232,7 @@ export async function upgradeSkill(opts: {
   } else {
     args.push("--repo", opts.repo);
   }
+  if (opts.target) args.push("--target", opts.target);
   if (opts.force) args.push("--force");
   if (opts.dryRun) args.push("--dry-run");
   return run(args);
@@ -249,6 +250,7 @@ export async function removeSkill(opts: {
   } else {
     args.push("--repo", opts.repo);
   }
+  if (opts.target) args.push("--target", opts.target);
   if (opts.dryRun) args.push("--dry-run");
   return run(args);
 }
@@ -265,6 +267,7 @@ export async function pinSkill(opts: {
   } else {
     args.push("--repo", opts.repo);
   }
+  if (opts.target) args.push("--target", opts.target);
   if (opts.version) args.push("--version", opts.version);
   return run(args);
 }
@@ -280,6 +283,7 @@ export async function unpinSkill(opts: {
   } else {
     args.push("--repo", opts.repo);
   }
+  if (opts.target) args.push("--target", opts.target);
   return run(args);
 }
 

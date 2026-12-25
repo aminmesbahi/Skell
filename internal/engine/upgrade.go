@@ -118,11 +118,15 @@ func (e *Engine) upgradeOne(repoRoot string, t target.Target, m *manifest.Manife
 		upstreamUnchanged = true
 	}
 	if upstreamUnchanged {
+		modified, verifyErr := locallyModified(skillDir, locked)
+		if verifyErr != nil && !force {
+			return fmt.Errorf("failed to verify local copy of skill %q: %w", locked.Name, verifyErr)
+		}
 		switch {
-		case !locallyModified(skillDir, locked):
+		case verifyErr == nil && !modified:
 			report.Skipped = append(report.Skipped, locked.Name+" (already up-to-date)")
 			return nil
-		case !force:
+		case verifyErr == nil && !force:
 			report.Skipped = append(report.Skipped, locked.Name+" (up to date upstream; local edits kept — use --force to discard them)")
 			return nil
 		}
@@ -188,7 +192,11 @@ func checkLocallyModified(skillDir string, locked model.InstalledSkill, force bo
 	if force {
 		return nil
 	}
-	if locallyModified(skillDir, locked) {
+	modified, err := locallyModified(skillDir, locked)
+	if err != nil {
+		return fmt.Errorf("failed to verify local copy of skill %q: %w", locked.Name, err)
+	}
+	if modified {
 		return fmt.Errorf(
 			"skill %q has local modifications; use --force to overwrite or commit your changes first",
 			locked.Name,
@@ -199,12 +207,15 @@ func checkLocallyModified(skillDir string, locked model.InstalledSkill, force bo
 
 // locallyModified reports whether the installed copy no longer matches the
 // content hash recorded when it was installed.
-func locallyModified(skillDir string, locked model.InstalledSkill) bool {
+func locallyModified(skillDir string, locked model.InstalledSkill) (bool, error) {
 	if locked.ContentHash == "" {
-		return false
+		return false, nil
 	}
 	ok, err := hasher.Verify(skillDir, locked.ContentHash)
-	return err == nil && !ok
+	if err != nil {
+		return false, err
+	}
+	return !ok, nil
 }
 
 // performSkillUpgrade copies the new skill version, rehashes, updates lock + manifest, and logs.

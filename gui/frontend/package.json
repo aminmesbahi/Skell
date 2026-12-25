@@ -29,7 +29,7 @@
     "zustand": "5.1.0"
   },
   "overrides": {
-    "dompurify": "3.4.17"
+    "dompurify": "3.5.0"
   },
   "devDependencies": {
     "@playwright/test": "1.66.0",

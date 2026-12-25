@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/aminmesbahi/skell/internal/engine"
+	"github.com/aminmesbahi/skell/internal/manifest"
 	"github.com/aminmesbahi/skell/internal/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -174,6 +175,27 @@ func TestBundleCommands(t *testing.T) {
 	require.NoError(t, err, out)
 	_, err = executeCmd(t, "bundle", "delete", "starter", "--repo", project)
 	assert.Error(t, err)
+}
+
+func TestBundleInstallForwardsGlobalFlag(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("SKELL_HOME", home)
+	t.Setenv("SKELL_OFFLINE", "1")
+	src := sourceWithSkills(t)
+	require.NoError(t, manifest.EnsureGlobal())
+	path, err := manifest.GlobalPath()
+	require.NoError(t, err)
+	require.NoError(t, manifest.Write(path, &manifest.Manifest{
+		Registries: map[string]string{"local": src},
+		Skills:     map[string]manifest.SkillEntry{},
+		Bundles: map[string]manifest.Bundle{
+			"starter": {Skills: []string{"helper"}},
+		},
+	}))
+
+	out, err := executeCmd(t, "bundle", "install", "starter", "--global", "--dry-run", "--yes")
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "helper")
 }
 
 func TestReportFormatsAndWebhookGuard(t *testing.T) {

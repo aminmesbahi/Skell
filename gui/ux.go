@@ -11,14 +11,18 @@ import (
 
 // ValidateDirectory checks a local or cached skill before installation.
 func (a *App) ValidateDirectory(path string) ([]SkillValidationResult, error) {
-	info, err := os.Stat(path)
+	allowed, err := a.guard.check(path)
+	if err != nil {
+		return nil, err
+	}
+	info, err := os.Stat(allowed)
 	if err != nil {
 		return nil, err
 	}
 	if !info.IsDir() {
 		return nil, fmt.Errorf("skill path must be a directory")
 	}
-	result := a.RunSkell([]string{"validate", "--path", path, "--json"})
+	result := a.RunSkell([]string{"validate", "--path", allowed, "--json"})
 	if strings.TrimSpace(result.Stdout) == "" {
 		return nil, fmt.Errorf("validation unavailable: %s", result.Stderr)
 	}
@@ -27,7 +31,11 @@ func (a *App) ValidateDirectory(path string) ([]SkillValidationResult, error) {
 
 // OpenSkillFolder opens an existing directory with the platform's file manager.
 func (a *App) OpenSkillFolder(path string) error {
-	absolute, err := filepath.Abs(path)
+	allowed, err := a.guard.check(path)
+	if err != nil {
+		return err
+	}
+	absolute, err := filepath.Abs(allowed)
 	if err != nil {
 		return err
 	}

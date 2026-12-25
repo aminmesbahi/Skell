@@ -1,9 +1,11 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -21,4 +23,27 @@ func TestFolderAndValidationRejectMissingPaths(t *testing.T) {
 	require.Error(t, app.OpenSkillFolder(path))
 	_, err := app.ValidateDirectory(path)
 	require.Error(t, err)
+}
+
+func TestFilesystemBindingsRejectUngrantedPaths(t *testing.T) {
+	app := NewApp()
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "SKILL.md"), []byte("---\nname: secret\n---\n"), 0o600))
+
+	_, err := app.ReadSkillMetadata(root)
+	require.Error(t, err)
+	_, err = app.ValidateDirectory(root)
+	require.Error(t, err)
+	require.Error(t, app.OpenSkillFolder(root))
+}
+
+func TestReadSkillMetadataAllowsAgentSkillsDir(t *testing.T) {
+	app := NewApp()
+	root := filepath.Join(t.TempDir(), ".claude", "skills", "demo")
+	require.NoError(t, os.MkdirAll(root, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "SKILL.md"), []byte("---\nname: demo\ndescription: visible\n---\n"), 0o600))
+
+	meta, err := app.ReadSkillMetadata(root)
+	require.NoError(t, err)
+	assert.Equal(t, "visible", meta.Description)
 }

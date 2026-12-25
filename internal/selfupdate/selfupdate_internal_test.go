@@ -35,6 +35,17 @@ func TestExtractFromTarGz_BinaryMissing(t *testing.T) {
 	assert.Contains(t, err.Error(), "not found in archive")
 }
 
+func TestExtractFromTarGz_RejectsOversizedBinary(t *testing.T) {
+	archivePath := filepath.Join(t.TempDir(), "asset.tar.gz")
+	require.NoError(t, os.WriteFile(archivePath, buildTarGzArchive(t, "wanted-bin", []byte("too large")), 0600))
+
+	destPath := filepath.Join(t.TempDir(), "skell")
+	err := extractFromTarGzLimit(archivePath, "wanted-bin", destPath, 3)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "exceeds the 3 byte limit")
+	assert.NoFileExists(t, destPath)
+}
+
 func TestExtractFromTarGz_InvalidArchive(t *testing.T) {
 	archivePath := filepath.Join(t.TempDir(), "asset.tar.gz")
 	require.NoError(t, os.WriteFile(archivePath, []byte("not gzip"), 0600))
@@ -63,6 +74,17 @@ func TestExtractFromZip_BinaryMissing(t *testing.T) {
 	err := extractFromZip(archivePath, "wanted-bin", filepath.Join(t.TempDir(), "skell.exe"))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not found in archive")
+}
+
+func TestExtractFromZip_RejectsOversizedBinary(t *testing.T) {
+	archivePath := filepath.Join(t.TempDir(), "asset.zip")
+	require.NoError(t, os.WriteFile(archivePath, buildZipArchive(t, "wanted-bin", []byte("too large")), 0600))
+
+	destPath := filepath.Join(t.TempDir(), "skell.exe")
+	err := extractFromZipLimit(archivePath, "wanted-bin", destPath, 3)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "exceeds the 3 byte limit")
+	assert.NoFileExists(t, destPath)
 }
 
 func TestExtractFromZip_InvalidArchive(t *testing.T) {
@@ -288,5 +310,23 @@ func TestIsNewer_PrereleaseSupersededByRelease(t *testing.T) {
 	}
 	if IsNewer("v1.0.0", "v1.0.0-beta") {
 		t.Error("pre-release must not be newer than the final release")
+	}
+}
+
+func TestIsNewer_FollowsSemverPrereleaseOrdering(t *testing.T) {
+	for _, tc := range []struct {
+		current string
+		latest  string
+		want    bool
+	}{
+		{"1.0.0-alpha", "1.0.0-alpha.1", true},
+		{"1.0.0-alpha.1", "1.0.0-alpha.beta", true},
+		{"1.0.0-beta.11", "1.0.0-rc.1", true},
+		{"1.0.0-rc.1", "1.0.0-beta.11", false},
+		{"1.0.0-99999999999999999999", "1.0.0-100000000000000000000", true},
+		{"1.0.0+build.1", "1.0.0+build.2", false},
+		{"1.0.0", "1.0.01", false},
+	} {
+		assert.Equal(t, tc.want, IsNewer(tc.current, tc.latest), "%s -> %s", tc.current, tc.latest)
 	}
 }
