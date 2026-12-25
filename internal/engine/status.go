@@ -61,6 +61,9 @@ func (e *Engine) StatusFor(repoRoot, targetID string) ([]model.StatusEntry, erro
 func (e *Engine) statusSingleTarget(repoRoot, targetID string) ([]model.StatusEntry, error) {
 	m, resolvedTarget, err := resolveManifestFor(repoRoot, targetID)
 	if err != nil {
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, manifest.ErrNoManifest) {
+			return nil, fmt.Errorf("no manifest found in %s — run 'skell init' first", repoRoot)
+		}
 		return nil, fmt.Errorf("no manifest found in %s — run 'skell init' first: %w", repoRoot, err)
 	}
 	t := *resolvedTarget
